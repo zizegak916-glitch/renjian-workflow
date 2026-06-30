@@ -1,0 +1,50 @@
+name: Chapters Stale Check
+
+on:
+  schedule:
+    # 每 6 小时检查一次，沉默超 24h 发 issue
+    - cron: '0 */6 * * *'
+  workflow_dispatch:
+
+jobs:
+  check-stale:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Fetch state.json
+        run: |
+          mkdir -p config
+          curl -fsSL https://raw.githubusercontent.com/${{ github.repository }}/main/config/state.json -o config/state.json 2>/dev/null || echo '{}' > config/state.json
+
+      - name: Check progress
+        id: check
+        run: |
+          python3 - <<'PY'
+          import json, datetime, sys
+          try:
+              state = json.loads(open('config/state.json').read())
+              done = sum(1 for c in state.get('chapters', {}).values() if c.get('status') == 'done')
+          except Exception:
+              done = 0
+          print(f"已完成: {done} 章")
+          # 写到 GITHUB_OUTPUT（如果 < 21 则警告）
+          if done < 21:
+              print("stale=true") >> "$GITHUB_OUTPUT"
+          else:
+              print("stale=false") >> "$GITHUB_OUTPUT"
+          PY
+
+      - name: Open issue if stale
+        if: steps.check.outputs.stale == 'true'
+        uses: actions/github-script@v7
+        with:
+          script: |
+            await github.rest.issues.create({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              title: '⚠️ 章节进度停滞',
+              body: 'state.json 显示已完成章节 < 21, 需要写新章节。',
+              labels: ['stale'],
+            })

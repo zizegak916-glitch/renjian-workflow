@@ -1,0 +1,115 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>人间仍存 · 写作仪表盘</title>
+  <style>
+    :root {
+      --bg: #0e1117;
+      --fg: #c9d1d9;
+      --accent: #58a6ff;
+      --done: #238636;
+      --pending: #8b949e;
+      --blocked: #da3633;
+      --em-dash: #d29922;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif;
+      background: var(--bg);
+      color: var(--fg);
+      padding: 32px 16px;
+      max-width: 960px;
+      margin: 0 auto;
+    }
+    h1 {
+      font-size: 1.6em;
+      border-bottom: 1px solid #30363d;
+      padding-bottom: 8px;
+      margin-bottom: 20px;
+    }
+    h1 .emoji { font-size: 0.8em; }
+    .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; margin-bottom: 24px; }
+    .stat { padding: 16px; background: #161b22; border-radius: 8px; border: 1px solid #30363d; }
+    .stat .num { font-size: 2em; font-weight: 600; color: var(--accent); }
+    .stat .label { color: var(--pending); font-size: 0.9em; }
+    .progress-bar { height: 8px; background: #21262d; border-radius: 4px; overflow: hidden; margin: 12px 0; }
+    .progress-fill { height: 100%; background: var(--done); transition: width 0.5s; }
+    .chapters { display: grid; grid-template-columns: repeat(auto-fill, minmax(48px, 1fr)); gap: 4px; margin: 20px 0; }
+    .ch { text-align: center; padding: 8px 0; border-radius: 4px; font-size: 0.85em; font-weight: 500; }
+    .ch.done { background: var(--done); color: #fff; }
+    .ch.pending { background: #21262d; color: var(--pending); }
+    .ch.blocked { background: var(--blocked); color: #fff; }
+    .ch em-dash { background: var(--em-dash); color: #000; }
+    footer { margin-top: 40px; padding-top: 16px; border-top: 1px solid #30363d; color: var(--pending); font-size: 0.85em; }
+    .badge { display: inline-block; background: var(--accent); color: #000; padding: 2px 8px; border-radius: 10px; font-size: 0.75em; margin-left: 8px; }
+  </style>
+</head>
+<body>
+  <h1>📖 人间仍存 <span class="badge">写作仪表盘</span></h1>
+  <p style="color: var(--pending); margin-bottom: 20px;">
+    《人间仍存》第一卷 · v10.0 大纲 · 目标 180 章
+  </p>
+
+  <div class="stats" id="stats">
+    <!-- populate -->
+  </div>
+
+  <h2 style="margin-top:32px; font-size:1.2em;">章节地图</h2>
+  <div class="chapters" id="chapters"></div>
+
+  <footer>
+    最后更新：<span id="updated">加载中…</span> · 由 <code>/root/renjian-workflow</code> 全自动生成
+  </footer>
+
+  <script>
+    // state.json 内容会通过 fetch 加载
+    const TOTAL = 180;
+    const STATE_URL = './config/state.json';
+
+    fetch(STATE_URL).then(r => r.json()).then(state => {
+      const chapters = state.chapters || {};
+      const done = Object.entries(chapters).filter(([_, c]) => c.status === 'done').map(([k]) => parseInt(k));
+      const blocked = Object.entries(chapters).filter(([_, c]) => c.status === 'failed').map(([k, c]) => ({k, err: c.error}));
+
+      const pct = (done.length / TOTAL * 100).toFixed(1);
+      document.getElementById('stats').innerHTML = `
+        <div class="stat">
+          <div class="num">${done.length}<span style="font-size:0.5em;color:#8b949e">/${TOTAL}</span></div>
+          <div class="label">已完成</div>
+          <div class="progress-bar"><div class="progress-fill" style="width: ${pct}%"></div></div>
+        </div>
+        <div class="stat">
+          <div class="num">${pct}%</div>
+          <div class="label">总进度</div>
+        </div>
+        <div class="stat">
+          <div class="num">${TOTAL - done.length}</div>
+          <div class="label">待完成</div>
+        </div>
+        <div class="stat">
+          <div class="num">${blocked.length}</div>
+          <div class="label">阻塞</div>
+        </div>
+      `;
+
+      const grid = document.getElementById('chapters');
+      for (let i = 1; i <= TOTAL; i++) {
+        const d = document.createElement('div');
+        d.className = 'ch';
+        if (done.includes(i)) d.classList.add('done');
+        else if (blocked.find(b => b.k == i)) d.classList.add('blocked');
+        else d.classList.add('pending');
+        d.textContent = i;
+        d.title = blocked.find(b => b.k == i)?.err || (done.includes(i) ? '✅ done' : '待写');
+        grid.appendChild(d);
+      }
+
+      document.getElementById('updated').textContent = new Date().toLocaleString('zh-CN');
+    }).catch(e => {
+      document.getElementById('updated').textContent = '加载 state.json 失败: ' + e;
+    });
+  </script>
+</body>
+</html>
