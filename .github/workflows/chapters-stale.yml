@@ -6,6 +6,10 @@ on:
     - cron: '0 */6 * * *'
   workflow_dispatch:
 
+permissions:
+  contents: read
+  issues: write
+
 jobs:
   check-stale:
     runs-on: ubuntu-latest
@@ -16,24 +20,23 @@ jobs:
       - name: Fetch state.json
         run: |
           mkdir -p config
-          curl -fsSL https://raw.githubusercontent.com/${{ github.repository }}/main/config/state.json -o config/state.json 2>/dev/null || echo '{}' > config/state.json
+          test -f config/state.json || echo '{"chapters": {}}' > config/state.json
 
       - name: Check progress
         id: check
         run: |
           python3 - <<'PY'
-          import json, datetime, sys
+          import json, os
           try:
               state = json.loads(open('config/state.json').read())
               done = sum(1 for c in state.get('chapters', {}).values() if c.get('status') == 'done')
           except Exception:
               done = 0
           print(f"已完成: {done} 章")
-          # 写到 GITHUB_OUTPUT（如果 < 21 则警告）
-          if done < 21:
-              print("stale=true") >> "$GITHUB_OUTPUT"
-          else:
-              print("stale=false") >> "$GITHUB_OUTPUT"
+          stale = "true" if done < 21 else "false"
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as fh:
+              print(f"stale={stale}", file=fh)
+              print(f"done={done}", file=fh)
           PY
 
       - name: Open issue if stale
@@ -41,10 +44,21 @@ jobs:
         uses: actions/github-script@v7
         with:
           script: |
+            const title = '⚠️ 章节进度停滞';
+            const existing = await github.paginate(github.rest.issues.listForRepo, {
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              state: 'open',
+              labels: 'stale',
+            });
+            if (existing.some(issue => issue.title === title)) {
+              core.info('已有打开的章节停滞 issue，跳过重复创建。');
+              return;
+            }
             await github.rest.issues.create({
               owner: context.repo.owner,
               repo: context.repo.repo,
-              title: '⚠️ 章节进度停滞',
-              body: 'state.json 显示已完成章节 < 21, 需要写新章节。',
+              title,
+              body: 'state.json 显示已完成章节 ${{ steps.check.outputs.done }} < 21, 需要写新章节。',
               labels: ['stale'],
             })
